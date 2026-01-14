@@ -37,6 +37,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseWindow.h"
 #include "NotifyWindow.h"
 #include <memory> // Include for smart pointers
+#include <vector>
+#include <string>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <KnownFolders.h>
+#pragma comment(lib, "shlwapi.lib")
 #define NO_ANIMATION
 #define NO_WINDOW_SHADOW
 #define ANIMATION_STEP_TIME 15
@@ -427,7 +433,10 @@ LRESULT CALLBACK CNotifyWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT uM
             MapWindowPoints(NULL, wndHandle, &cursorPoint, 1);
 
             // handle mouse message
-            _HandleMouseMsg(HIWORD(lParam), cursorPoint);
+            if (HIWORD(lParam) == WM_MOUSEMOVE)
+            {
+                _HandleMouseMsg(HIWORD(lParam), cursorPoint);
+            }
         }
         return 1;
 
@@ -700,6 +709,28 @@ void CNotifyWindow::_DeleteShadowWnd()
 }
 
 
+//+---------------------------------------------------------------------------
+//
+// _SetSourceText
+//
+//----------------------------------------------------------------------------
+void CNotifyWindow::SetSourceText(_Inout_ const CStringRange *pSourceText)
+{
+    debugPrint(L"CNotifyWindow::SetSourceText()");
+    if (pSourceText == nullptr) return;
+
+    size_t sourceTextLen = pSourceText->GetLength();
+    if (sourceTextLen)
+    {
+        // Use std::unique_ptr for safe memory management
+        std::unique_ptr<WCHAR[]> pwchString = std::make_unique<WCHAR[]>(sourceTextLen + 1);
+        StringCchCopyN(pwchString.get(), sourceTextLen + 1, pSourceText->Get(), sourceTextLen);
+
+        _sourceText.Set(pwchString.release(), sourceTextLen); // Transfer ownership
+        debugPrint(L"CNotifyWindow::SetSourceText(), sourceTextLen =%d", sourceTextLen);
+    }
+}
+
 void CNotifyWindow::_OnLButtonDown(POINT pt)
 {
 	RECT rcWindow = {0, 0, 0, 0};
@@ -712,6 +743,90 @@ void CNotifyWindow::_OnLButtonDown(POINT pt)
 		{
 			_pfnCallback(_pObj, NOTIFY_WND::SWITCH_CHN_ENG, NULL, NULL);
 		}
+		else if (_notifyType == NOTIFY_TYPE::NOTIFY_REVERSE_CONVERSION)
+		{
+			// Record the reverse conversion result
+			PWSTR pProfilePath = nullptr;
+			if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, NULL, &pProfilePath)))
+			{
+				WCHAR szPath[MAX_PATH];
+				StringCchPrintf(szPath, MAX_PATH, L"%s\\DIME\\reversed_roots.txt", pProfilePath);
+				CoTaskMemFree(pProfilePath);
+
+				// Create directory if not exists
+				WCHAR szDir[MAX_PATH];
+				StringCchCopy(szDir, MAX_PATH, szPath);
+				PathRemoveFileSpec(szDir);
+				CreateDirectory(szDir, NULL);
+
+
+				std::vector<std::wstring> lines;
+				BOOL found = FALSE;
+				
+				// Read existing file
+				FILE* fp = nullptr;
+				if (_wfopen_s(&fp, szPath, L"r, ccs=UTF-8") == 0 && fp)
+				{
+					WCHAR line[1024];
+					while (fgetws(line, 1024, fp))
+					{
+						std::wstring strLine(line);
+						if (!strLine.empty() && strLine.back() == L'\n') strLine.pop_back();
+
+						if (!found)
+						{
+						    // Format: [Char] [Roots] [Count]
+							// Construct search key: [Char] [Roots]
+							std::wstring searchKey;
+							searchKey.assign(_sourceText.Get(), _sourceText.GetLength());
+							searchKey += L" ";
+							searchKey.append(_notifyText.Get(), _notifyText.GetLength());
+							
+							if (strLine.find(searchKey) == 0) // Starts with searchKey
+							{
+								found = TRUE;
+								// Extract count
+								size_t lastSpace = strLine.find_last_of(L' ');
+								if (lastSpace != std::wstring::npos)
+								{
+									int count = _wtoi(strLine.substr(lastSpace + 1).c_str());
+									count++;
+									wchar_t countStr[16];
+									_itow_s(count, countStr, 10);
+									strLine = searchKey + L" " + countStr;
+								}
+							}
+						}
+						lines.push_back(strLine);
+					}
+					fclose(fp);
+				}
+
+				if (!found)
+				{
+					std::wstring newLine;
+					newLine.assign(_sourceText.Get(), _sourceText.GetLength());
+					newLine += L" ";
+					newLine.append(_notifyText.Get(), _notifyText.GetLength());
+					newLine += L" 1";
+					lines.push_back(newLine);
+				}
+
+				// Write back to file
+				if (_wfopen_s(&fp, szPath, L"w, ccs=UTF-8") == 0 && fp)
+				{
+					for (const auto& l : lines)
+					{
+						fputws(l.c_str(), fp);
+						fputws(L"\n", fp);
+					}
+					fclose(fp);
+				}
+			}
+			_Show(FALSE, 0, 0);
+
+		}
+
 	}
 	else
 	{   // hide the notify if click outside the notify window.

@@ -106,7 +106,11 @@ HRESULT CDIME::_AsyncReverseConversionNotification(_In_ TfEditCookie ec,_In_ ITf
 				CStringRange reverseConvNotify;
 				WCHAR* pwch = new (std::nothrow) WCHAR[SysStringLen(bstrResult)+1];
 				StringCchCopy(pwch, SysStringLen(bstrResult)+1, (WCHAR*) bstrResult);
-				_pUIPresenter->ShowNotifyText(&reverseConvNotify.Set(pwch, wcslen(pwch)), 0, 0, NOTIFY_TYPE::NOTIFY_OTHERS);
+				
+				CStringRange sourceText;
+				sourceText.Set(_commitString, wcslen(_commitString));
+				
+				_pUIPresenter->ShowNotifyText(&reverseConvNotify.Set(pwch, wcslen(pwch)), 0, 0, NOTIFY_TYPE::NOTIFY_REVERSE_CONVERSION, &sourceText);
 			}
 		}
 		reverseConversionList->Release();

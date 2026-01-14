@@ -78,7 +78,8 @@ public:
 
 	void SetNotifyType(enum NOTIFY_TYPE notifytype) { _notifyType = notifytype;}
 	NOTIFY_TYPE GetNotifyType() { return _notifyType;}
-    
+    void SetSourceText(_Inout_ const CStringRange *pSourceText);
+
 private:
     void _HandleMouseMsg(_In_ UINT mouseMsg, _In_ POINT point);
 	void _DrawText(_In_ HDC dcHandle, _In_ RECT *prc);
@@ -114,6 +115,7 @@ private:
 	int _y;
 
 	CStringRange _notifyText;
+    CStringRange _sourceText;
 
 	NOTIFY_TYPE _notifyType;
 
